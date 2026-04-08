@@ -145,8 +145,21 @@ class BiopolymerPredictor:
             # Generate optimization recommendations
             recommendations = self._generate_recommendations(input_params, None, None, fermentation_time)
             
-            # Get Evaluation Matrix
+            # Get Evaluation Matrix (static training metrics)
             evaluation_matrix = getattr(self.model_trainer, 'model_metrics', {})
+            
+            # Compute dynamic classification metrics based on this specific input
+            try:
+                dynamic_cls = self.model_trainer.compute_dynamic_classification(input_params)
+                if dynamic_cls:
+                    # Deep-copy evaluation_matrix so we don't mutate the stored version
+                    import copy
+                    evaluation_matrix = copy.deepcopy(evaluation_matrix)
+                    for algo_name, cls_data in dynamic_cls.items():
+                        if algo_name in evaluation_matrix and 'efficiency' in evaluation_matrix[algo_name]:
+                            evaluation_matrix[algo_name]['efficiency']['classification'] = cls_data
+            except Exception as e:
+                logger.warning(f"Dynamic classification failed: {e}")
             
             # Compile results
             results = {

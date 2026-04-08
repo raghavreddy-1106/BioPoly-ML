@@ -708,7 +708,7 @@ const PredictionInterface = () => {
 
                   <TabsContent value="optimization" className="space-y-4">
                     <div className="space-y-3">
-                      {predictionResults.recommendations.map((rec, index) => (
+                      {predictionResults.recommendations?.map((rec, index) => (
                         <div key={index} className="border rounded-lg p-4 bg-yellow-50 border-yellow-200">
                           <h4 className="font-medium text-yellow-900 mb-1">{rec.title}</h4>
                           <p className="text-sm text-yellow-800">{rec.description}</p>
@@ -718,78 +718,114 @@ const PredictionInterface = () => {
                   </TabsContent>
 
                   <TabsContent value="classification" className="space-y-4">
-                    <div className="bg-emerald-50 border border-emerald-200 p-4 rounded-lg mb-4">
-                      <h4 className="font-semibold text-emerald-900 mb-1 flex items-center space-x-2">
-                         <BarChart3 className="h-4 w-4" /> <span>Random Forest Superiority</span>
-                      </h4>
-                      <p className="text-sm text-emerald-800">For categorized attributes (like Efficiency Classes), Random Forest handles non-linear boundaries gracefully and has achieved the highest prediction accuracy among tested models without overfitting.</p>
-                    </div>
+                    {(() => {
+                      // Dynamically determine best model by F1 score
+                      const algos = ['random_forest', 'gradient_boosting', 'lightgbm'];
+                      const algoLabels = { random_forest: 'Random Forest', gradient_boosting: 'Gradient Boosting', lightgbm: 'LightGBM' };
+                      let bestAlgo = null;
+                      let bestF1 = -1;
+                      algos.forEach(algo => {
+                        const f1 = predictionResults.evaluationMatrix?.[algo]?.efficiency?.classification?.f1 ?? -1;
+                        if (f1 > bestF1) { bestF1 = f1; bestAlgo = algo; }
+                      });
 
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      {/* Metrics Chart / Table */}
-                      <div className="border rounded-xl bg-white shadow-sm p-4">
-                        <h4 className="font-semibold text-gray-700 mb-4 border-b pb-2">Classification Score Comparison</h4>
-                        <div className="space-y-4">
-                          {['random_forest', 'gradient_boosting', 'lightgbm'].map(algo => {
-                             const data = predictionResults.evaluationMatrix?.[algo]?.classification;
-                             if (!data) return null;
-                             const isRF = algo === 'random_forest';
-                             return (
-                               <div key={algo} className={isRF ? 'bg-emerald-50/50 p-2 rounded -mx-2' : 'p-2'}>
-                                 <div className="flex justify-between items-end mb-1">
-                                   <span className={`text-sm font-medium capitalize ${isRF ? 'text-emerald-700' : 'text-gray-600'}`}>{algo.replace('_', ' ')}</span>
-                                   <span className={`text-xs ${isRF ? 'font-bold text-emerald-600' : 'text-gray-500'}`}>Acc: {(data.accuracy * 100).toFixed(1)}%</span>
-                                 </div>
-                                 <Progress value={data.accuracy * 100} className={`mb-1 h-2 ${isRF ? 'bg-emerald-100 [&>div]:bg-emerald-500' : ''}`} />
-                                 <div className="flex justify-between text-xs text-gray-500">
-                                   <span>F1: {(data.f1 * 100).toFixed(1)}%</span>
-                                   <span>Prec: {(data.precision * 100).toFixed(1)}%</span>
-                                 </div>
-                               </div>
-                             );
-                          })}
-                        </div>
-                      </div>
+                      return (
+                        <>
+                          {/* Best model banner */}
+                          {bestAlgo && (
+                            <div className="bg-emerald-50 border border-emerald-200 p-4 rounded-lg mb-4">
+                              <h4 className="font-semibold text-emerald-900 mb-1 flex items-center space-x-2">
+                                <BarChart3 className="h-4 w-4" />
+                                <span>Best Classifier: {algoLabels[bestAlgo]}</span>
+                              </h4>
+                              <p className="text-sm text-emerald-800">
+                                Based on actual weighted F1-score across Efficiency classes (Low / Medium / High),{' '}
+                                <strong>{algoLabels[bestAlgo]}</strong> achieved the highest classification performance
+                                with an F1 of <strong>{(bestF1 * 100).toFixed(1)}%</strong>.
+                              </p>
+                            </div>
+                          )}
 
-                      {/* Confusion Matrix */}
-                      <div className="border rounded-xl bg-white shadow-sm p-4">
-                        <h4 className="font-semibold text-gray-700 mb-4 border-b pb-2">Confusion Matrix (Random Forest)</h4>
-                        {predictionResults.evaluationMatrix?.random_forest?.classification?.confusion_matrix ? (
-                          <div className="relative">
-                            <div className="absolute -left-4 top-1/2 -translate-y-1/2 -rotate-90 text-xs font-medium text-gray-500 whitespace-nowrap">Actual Classes</div>
-                            <div className="flex flex-col ml-4">
-                               <div className="grid grid-cols-4 gap-1 text-center mb-1 text-xs font-semibold text-emerald-800">
-                                  <div></div>
-                                  <div>Low</div>
-                                  <div>Medium</div>
-                                  <div>High</div>
-                               </div>
-                               {predictionResults.evaluationMatrix.random_forest.classification.confusion_matrix.map((row, i) => {
-                                  const labels = ["Low", "Medium", "High"];
-                                  return (
-                                    <div key={i} className="grid grid-cols-4 gap-1 text-center font-medium my-0.5">
-                                      <div className="flex items-center justify-end pr-2 text-xs font-semibold text-emerald-800">{labels[i]}</div>
-                                      {row.map((val, j) => {
-                                         const isCorrect = i === j;
-                                         const bgClass = isCorrect ? 'bg-emerald-500' : (val > 0 ? 'bg-emerald-100' : 'bg-slate-50');
-                                         const textClass = isCorrect ? 'text-white' : (val > 0 ? 'text-emerald-900' : 'text-slate-400');
-                                         return (
-                                           <div key={j} className={`rounded p-2 text-sm flex items-center justify-center ${bgClass} ${textClass}`}>
-                                              {val}
-                                           </div>
-                                         )
-                                      })}
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            {/* Score comparison */}
+                            <div className="border rounded-xl bg-white shadow-sm p-4">
+                              <h4 className="font-semibold text-gray-700 mb-4 border-b pb-2">Classification Score Comparison</h4>
+                              <div className="space-y-4">
+                                {algos.map(algo => {
+                                  const data = predictionResults.evaluationMatrix?.[algo]?.efficiency?.classification;
+                                  if (!data) return (
+                                    <div key={algo} className="p-2 text-xs text-gray-400 italic">
+                                      {algoLabels[algo]}: no data yet — retrain models
                                     </div>
-                                  )
-                               })}
-                               <div className="text-center text-xs font-medium text-gray-500 mt-2">Predicted Classes</div>
+                                  );
+                                  const isBest = algo === bestAlgo;
+                                  return (
+                                    <div key={algo} className={isBest ? 'bg-emerald-50/70 p-2 rounded -mx-2 border border-emerald-100' : 'p-2'}>
+                                      <div className="flex justify-between items-end mb-1">
+                                        <span className={`text-sm font-medium ${isBest ? 'text-emerald-700 font-bold' : 'text-gray-600'}`}>
+                                          {algoLabels[algo]}{isBest && ' ★'}
+                                        </span>
+                                        <span className={`text-xs ${isBest ? 'font-bold text-emerald-600' : 'text-gray-500'}`}>
+                                          Acc: {(data.accuracy * 100).toFixed(1)}%
+                                        </span>
+                                      </div>
+                                      <Progress value={data.accuracy * 100} className={`mb-1 h-2 ${isBest ? '[&>div]:bg-emerald-500' : ''}`} />
+                                      <div className="flex justify-between text-xs text-gray-500">
+                                        <span>F1: {(data.f1 * 100).toFixed(1)}%</span>
+                                        <span>Precision: {(data.precision * 100).toFixed(1)}%</span>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+
+                            {/* Confusion Matrix for best model */}
+                            <div className="border rounded-xl bg-white shadow-sm p-4">
+                              <h4 className="font-semibold text-gray-700 mb-4 border-b pb-2">
+                                Confusion Matrix {bestAlgo ? `(${algoLabels[bestAlgo]})` : ''}
+                              </h4>
+                              {bestAlgo && predictionResults.evaluationMatrix?.[bestAlgo]?.efficiency?.classification?.confusion_matrix ? (
+                                <div className="relative">
+                                  <div className="absolute -left-4 top-1/2 -translate-y-1/2 -rotate-90 text-xs font-medium text-gray-500 whitespace-nowrap">Actual Classes</div>
+                                  <div className="flex flex-col ml-4">
+                                    <div className="grid grid-cols-4 gap-1 text-center mb-1 text-xs font-semibold text-emerald-800">
+                                      <div></div>
+                                      <div>Low</div>
+                                      <div>Medium</div>
+                                      <div>High</div>
+                                    </div>
+                                    {predictionResults.evaluationMatrix[bestAlgo].efficiency.classification.confusion_matrix.map((row, i) => {
+                                      const labels = ["Low", "Medium", "High"];
+                                      return (
+                                        <div key={i} className="grid grid-cols-4 gap-1 text-center font-medium my-0.5">
+                                          <div className="flex items-center justify-end pr-2 text-xs font-semibold text-emerald-800">{labels[i]}</div>
+                                          {row.map((val, j) => {
+                                            const isCorrect = i === j;
+                                            const bgClass = isCorrect ? 'bg-emerald-500' : (val > 0 ? 'bg-emerald-100' : 'bg-slate-50');
+                                            const textClass = isCorrect ? 'text-white font-bold' : (val > 0 ? 'text-emerald-900' : 'text-slate-300');
+                                            return (
+                                              <div key={j} className={`rounded p-2 text-sm flex items-center justify-center ${bgClass} ${textClass}`}>
+                                                {val}
+                                              </div>
+                                            );
+                                          })}
+                                        </div>
+                                      );
+                                    })}
+                                    <div className="text-center text-xs font-medium text-gray-500 mt-2">Predicted Classes</div>
+                                  </div>
+                                </div>
+                              ) : (
+                                <div className="text-sm text-gray-400 italic p-4 text-center">
+                                  Matrix data not yet available. Please retrain models using the retrain endpoint.
+                                </div>
+                              )}
                             </div>
                           </div>
-                        ) : (
-                          <div className="text-sm text-gray-500 italic p-4 text-center">Matrix data not available</div>
-                        )}
-                      </div>
-                    </div>
+                        </>
+                      );
+                    })()}
                   </TabsContent>
                 </Tabs>
                 </>

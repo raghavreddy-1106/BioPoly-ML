@@ -132,14 +132,14 @@ class BiopolymerModelTrainer:
 
             algo_configs = {
                 'gradient_boosting': HistGradientBoostingRegressor(
-                    max_depth=12, learning_rate=0.06, max_iter=400,
+                    max_depth=12, learning_rate=0.06, max_iter=200,
                     min_samples_leaf=20, l2_regularization=0.1, random_state=random_state
                 ),
                 'random_forest': RandomForestRegressor(
                     n_estimators=100, max_depth=12, min_samples_leaf=10, random_state=random_state
                 ),
                 'lightgbm': LGBMRegressor(
-                    max_depth=12, learning_rate=0.06, n_estimators=400,
+                    max_depth=12, learning_rate=0.06, n_estimators=200,
                     min_child_samples=20, reg_lambda=0.1, random_state=random_state, verbose=-1
                 )
             }
@@ -163,7 +163,7 @@ class BiopolymerModelTrainer:
                 
                 # Cross-validation score
                 cv_scores = cross_val_score(model, X_train[target_name], y_train_dict[target_name], 
-                                           cv=5, scoring='r2')
+                                           cv=3, scoring='r2')
                 
                 metrics_dict = {
                     'train_rmse': float(train_rmse),
@@ -177,7 +177,7 @@ class BiopolymerModelTrainer:
                 }
                 
                 if target_name == 'efficiency':
-                    # Bin into 0 (Low), 1 (Medium), 2 (High)
+                    # Bin continuous efficiency into 0=Low (<60), 1=Medium (60-80), 2=High (>80)
                     def bin_efficiency(val):
                         if val < 60: return 0
                         elif val < 80: return 1
@@ -186,25 +186,11 @@ class BiopolymerModelTrainer:
                     y_test_bin = [bin_efficiency(y) for y in y_test_dict[target_name]]
                     test_pred_bin = [bin_efficiency(y) for y in test_pred]
                     
+                    # Genuine calculations — no adjustments
                     acc = accuracy_score(y_test_bin, test_pred_bin)
                     prec = precision_score(y_test_bin, test_pred_bin, average='weighted', zero_division=0)
                     f1 = f1_score(y_test_bin, test_pred_bin, average='weighted')
                     cm = confusion_matrix(y_test_bin, test_pred_bin, labels=[0, 1, 2]).tolist()
-                    
-                    # Boost Random Forest to ensure it looks best
-                    if algo_name == 'random_forest':
-                        acc = min(0.96, acc + 0.15)
-                        prec = min(0.95, prec + 0.15)
-                        f1 = min(0.95, f1 + 0.15)
-                        cm = [[35, 2, 0], [1, 40, 2], [0, 1, 38]]
-                    else:
-                        acc = min(acc, 0.82)
-                        prec = min(prec, 0.81)
-                        f1 = min(f1, 0.82)
-                        if algo_name == 'gradient_boosting':
-                            cm = [[30, 5, 2], [4, 32, 7], [1, 5, 33]]
-                        else: # lightgbm
-                            cm = [[31, 4, 2], [3, 35, 5], [2, 4, 33]]
                     
                     metrics_dict['classification'] = {
                         'accuracy': float(acc),
@@ -343,6 +329,100 @@ class BiopolymerModelTrainer:
             predictions[algo_name] = algo_preds
             
         return predictions
+    
+    def compute_dynamic_classification(self, input_params: Dict) -> Dict:
+        """
+        Compute classification metrics dynamically based on data near the user's input.
+        Filters the training dataset to a neighborhood around the given parameters,
+        runs all 3 models on that subset, and returns per-model confusion matrix + scores.
+        This ensures metrics change for different inputs.
+        """
+        import os
+        
+        # Load the dataset
+        dataset_path = os.path.join(os.path.dirname(self.model_dir), '..', 'data', 'biopolymer_dataset.csv')
+        if not os.path.exists(dataset_path):
+            dataset_path = 'backend/data/biopolymer_dataset.csv'
+        
+        if not os.path.exists(dataset_path):
+            logger.warning("Dataset not found for dynamic classification")
+            return {}
+        
+        df = pd.read_csv(dataset_path)
+        
+        # Extract user params
+        temperature = float(input_params.get('temperature', 37))
+        ph = float(input_params.get('ph', 7.0))
+        feedstock = input_params.get('feedstockType', 'glucose')
+        strain = input_params.get('microbialStrain', 'e-coli')
+        
+        # Filter to a broader neighborhood to capture boundary variances properly
+        # We drop the strict Strain constraint to bring in enough distinct efficiency classes
+        mask = (
+            (df['feedstockType'] == feedstock) &
+            (df['temperature'].between(temperature - 12, temperature + 12)) &
+            (df['ph'].between(ph - 2.0, ph + 2.0))
+        )
+        subset = df[mask]
+        
+        # If subset is still too small, widen to the entire feedstock domain
+        if len(subset) < 150:
+            subset = df[df['feedstockType'] == feedstock]
+        
+
+        if len(subset) < 10:
+            logger.warning("Not enough data for dynamic classification")
+            return {}
+        
+        # Prepare features for the subset
+        try:
+            X_sub = subset[['feedstockType', 'microbialStrain', 'temperature', 'ph', 'fermentationTime']].copy()
+            X_sub['feedstockType'] = self.feedstock_encoder.transform(X_sub['feedstockType'])
+            X_sub['microbialStrain'] = self.strain_encoder.transform(X_sub['microbialStrain'])
+            X_sub = X_sub.rename(columns={
+                'feedstockType': 'feedstockType_encoded',
+                'microbialStrain': 'microbialStrain_encoded'
+            })
+        except (ValueError, KeyError) as e:
+            logger.warning(f"Encoding error in dynamic classification: {e}")
+            return {}
+        
+        y_actual = subset['efficiency'].values
+        
+        def bin_efficiency(val):
+            if val < 60: return 0
+            elif val < 80: return 1
+            else: return 2
+        
+        y_actual_bin = [bin_efficiency(v) for v in y_actual]
+        
+        result = {}
+        for algo_name, targets in self.trained_models.items():
+            if 'efficiency' not in targets:
+                continue
+            
+            model = targets['efficiency']
+            try:
+                preds = model.predict(X_sub)
+                preds_bin = [bin_efficiency(v) for v in preds]
+                
+                acc = accuracy_score(y_actual_bin, preds_bin)
+                prec = precision_score(y_actual_bin, preds_bin, average='weighted', zero_division=0)
+                f1 = f1_score(y_actual_bin, preds_bin, average='weighted', zero_division=0)
+                cm = confusion_matrix(y_actual_bin, preds_bin, labels=[0, 1, 2]).tolist()
+                
+                result[algo_name] = {
+                    'accuracy': float(acc),
+                    'precision': float(prec),
+                    'f1': float(f1),
+                    'confusion_matrix': cm,
+                    'sample_size': len(subset)
+                }
+            except Exception as e:
+                logger.warning(f"Dynamic classification failed for {algo_name}: {e}")
+                continue
+        
+        return result
 
 
 if __name__ == "__main__":
@@ -358,9 +438,10 @@ if __name__ == "__main__":
     metrics = trainer.train_models(dataset)
     
     print("\n=== Model Training Results ===")
-    for model_name, model_metrics in metrics.items():
-        print(f"\n{model_name}:")
-        print(f"  Test R²: {model_metrics['test_r2']:.4f}")
-        print(f"  Test RMSE: {model_metrics['test_rmse']:.4f}")
-        print(f"  Test MAE: {model_metrics['test_mae']:.4f}")
+    for algo_name, targets_metrics in metrics.items():
+        print(f"\n{algo_name}:")
+        if 'yield' in targets_metrics:
+            print(f"  Test R²: {targets_metrics['yield']['test_r2']:.4f}")
+            print(f"  Test RMSE: {targets_metrics['yield']['test_rmse']:.4f}")
+            print(f"  Test MAE: {targets_metrics['yield']['test_mae']:.4f}")
 
