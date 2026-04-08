@@ -11,10 +11,10 @@ class PredictionInput(BaseModel):
     """Input parameters for biopolymer prediction"""
     feedstockType: str = Field(..., description="Type of feedstock used")
     feedstockComposition: Optional[str] = Field(None, description="Detailed feedstock composition")
-    temperature: float = Field(..., ge=20, le=50, description="Temperature in Celsius (20-50°C)")
-    ph: float = Field(..., ge=5.0, le=9.0, description="pH level (5.0-9.0)")
+    temperature: float = Field(..., description="Temperature in Celsius")
+    ph: float = Field(..., description="pH level")
     microbialStrain: str = Field(..., description="Microbial strain used for production")
-    fermentationTime: Optional[float] = Field(None, ge=1, le=300, description="Fermentation time in hours")
+    fermentationTime: Optional[float] = Field(None, description="Fermentation time in hours")
     additionalParams: Optional[str] = Field(None, description="Additional process parameters")
     
     @validator('feedstockType')
@@ -66,8 +66,11 @@ class PredictionResults(BaseModel):
     viscosity: ViscosityPrediction = Field(..., description="Viscosity prediction")
     efficiency: int = Field(..., ge=0, le=100, description="Production efficiency score")
     quality: int = Field(..., ge=0, le=100, description="Product quality score")
-    costEffectiveness: int = Field(..., ge=0, le=100, description="Cost effectiveness score")
+    ecoScore: int = Field(..., ge=0, le=100, description="Sustainability eco-score (0-100)")
+    carbonSaved: float = Field(..., description="Estimated carbon emissions saved (kg CO2e)")
     recommendations: List[Recommendation] = Field(..., description="Optimization recommendations")
+    model_comparison: Optional[Dict[str, Dict[str, Any]]] = Field(None, description="Detailed predictions from each algorithm")
+    evaluationMatrix: Optional[Dict[str, Dict[str, Any]]] = Field(None, description="Training evaluation matrix for the models")
 
 
 class PredictionResponse(BaseModel):

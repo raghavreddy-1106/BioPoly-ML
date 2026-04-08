@@ -91,7 +91,7 @@ class BioPolyMLTester:
                 
                 # Validate results structure
                 results = data['results']
-                required_result_fields = ['yield', 'molecularWeight', 'viscosity', 'efficiency', 'quality', 'costEffectiveness', 'recommendations']
+                required_result_fields = ['yield', 'molecularWeight', 'viscosity', 'efficiency', 'quality', 'recommendations']
                 missing_result_fields = [field for field in required_result_fields if field not in results]
                 
                 if missing_result_fields:

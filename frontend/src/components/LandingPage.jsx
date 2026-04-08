@@ -108,21 +108,6 @@ const LandingPage = () => {
               </CardContent>
             </Card>
 
-            <Card className="hover:shadow-lg transition-shadow duration-300 border-0 bg-gradient-to-br from-green-50 to-white">
-              <CardHeader>
-                <div className="w-12 h-12 bg-green-100 rounded-lg flex items-center justify-center mb-4">
-                  <TrendingUp className="h-6 w-6 text-green-600" />
-                </div>
-                <CardTitle className="text-xl text-gray-900">Cost Reduction</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <p className="text-gray-600">
-                  Minimize production costs by optimizing resource utilization and 
-                  reducing waste in the manufacturing process.
-                </p>
-              </CardContent>
-            </Card>
-
             <Card className="hover:shadow-lg transition-shadow duration-300 border-0 bg-gradient-to-br from-orange-50 to-white">
               <CardHeader>
                 <div className="w-12 h-12 bg-orange-100 rounded-lg flex items-center justify-center mb-4">

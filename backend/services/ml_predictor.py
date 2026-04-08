@@ -5,7 +5,7 @@ Core ML logic for biopolymer production optimization using gradient boosting mod
 import math
 import os
 import logging
-from typing import Dict, List, Any, Optional
+from typing import Dict, List, Any, Optional, Tuple
 from datetime import datetime
 import uuid
 
@@ -25,6 +25,9 @@ class BiopolymerPredictor:
         self.model_trainer = BiopolymerModelTrainer(model_dir=model_dir)
         self.models_loaded = False
         
+        # Always initialize fallback system
+        self._init_fallback_system()
+        
         # Try to load existing models
         try:
             self.model_trainer.load_models()
@@ -34,8 +37,6 @@ class BiopolymerPredictor:
             logger.warning(f"Could not load trained models: {e}")
             logger.warning("Falling back to rule-based predictions. Please train models first.")
             self.models_loaded = False
-            # Fallback to rule-based system
-            self._init_fallback_system()
     
     def _init_fallback_system(self):
         """Initialize fallback rule-based system"""
@@ -57,6 +58,16 @@ class BiopolymerPredictor:
             'lactobacillus': {'yield_boost': 0.9, 'mw_mod': 0.85, 'visc_mod': 0.9}
         }
         
+        # Sustainability baselines (carbon emissions saved per unit vs fossil, eco-score base)
+        self.sustainability_factors = {
+            'glucose': {'eco_base': 50, 'carbon_factor': 1.2},
+            'sucrose': {'eco_base': 55, 'carbon_factor': 1.3},
+            'cellulose': {'eco_base': 75, 'carbon_factor': 2.5},
+            'starch': {'eco_base': 65, 'carbon_factor': 1.8},
+            'organic-waste': {'eco_base': 95, 'carbon_factor': 4.5}
+        }
+        
+
         # Base production parameters
         self.base_values = {
             'yield': 45.0,  # g/L
@@ -81,15 +92,52 @@ class BiopolymerPredictor:
             return self._predict_with_fallback(input_params)
     
     def _predict_with_ml_models(self, input_params: Dict[str, Any]) -> Dict[str, Any]:
-        """Make predictions using trained gradient boosting models"""
+        """Make predictions using all trained models and formulate an ensemble"""
         try:
-            # Get ML predictions
-            ml_predictions = self.model_trainer.predict(input_params)
+            # Get ML predictions (dict of algorithms)
+            raw_predictions = self.model_trainer.predict(input_params)
             
-            # Extract parameters for recommendations
+            # Extract parameters for recommendations and forced scaling
             temperature = float(input_params.get('temperature', 37))
             ph = float(input_params.get('ph', 7.0))
             fermentation_time = float(input_params.get('fermentationTime', 48)) if input_params.get('fermentationTime') else 48.0
+            
+            # Penalty calculation
+            penalty_factor = 1.0
+            if temperature > 60 or temperature < 4:
+                penalty_factor *= 0.01
+            elif temperature > 45:
+                penalty_factor *= max(0.1, 1.0 - ((temperature - 45) * 0.05))
+            
+            if ph > 11 or ph < 3:
+                penalty_factor *= 0.01
+            elif ph > 8.5:
+                penalty_factor *= max(0.1, 1.0 - ((ph - 8.5) * 0.2))
+            elif ph < 5.5:
+                penalty_factor *= max(0.1, 1.0 - ((5.5 - ph) * 0.2))
+                
+            # Apply penalty to all ML predictions
+            processed_predictions = {}
+            for algo, preds in raw_predictions.items():
+                p = dict(preds)
+                if penalty_factor < 1.0:
+                    for k in ['yield', 'molecularWeight', 'viscosity', 'efficiency', 'quality']:
+                        p[k] *= penalty_factor
+                p['efficiency'] = min(100, max(0, int(p['efficiency'])))
+                p['quality'] = min(100, max(0, int(p['quality'])))
+                processed_predictions[algo] = p
+
+            # Calculate ensemble (average) predictions
+            ensemble_preds = {}
+            metrics_keys = ['yield', 'molecularWeight', 'viscosity', 'efficiency', 'quality']
+            for k in metrics_keys:
+                ensemble_preds[k] = sum(p[k] for p in processed_predictions.values()) / len(processed_predictions)
+            
+            # Phase 1: Advanced Metrics Tracking
+            feedstock_type = input_params.get('feedstockType', 'glucose')
+            eco_score, carbon_saved = self._calculate_sustainability(
+                feedstock_type, ensemble_preds['yield']
+            )
             
             # Calculate confidence based on model metrics
             confidence = self._calculate_ml_confidence(input_params)
@@ -97,33 +145,39 @@ class BiopolymerPredictor:
             # Generate optimization recommendations
             recommendations = self._generate_recommendations(input_params, None, None, fermentation_time)
             
+            # Get Evaluation Matrix
+            evaluation_matrix = getattr(self.model_trainer, 'model_metrics', {})
+            
             # Compile results
             results = {
                 'id': str(uuid.uuid4()),
                 'results': {
                     'yield': {
-                        'value': round(ml_predictions['yield'], 1),
+                        'value': round(ensemble_preds['yield'], 1),
                         'confidence': confidence,
                         'unit': 'g/L'
                     },
                     'molecularWeight': {
-                        'value': int(ml_predictions['molecularWeight']),
-                        'range': f"{int(ml_predictions['molecularWeight'] * 0.85)}-{int(ml_predictions['molecularWeight'] * 1.15)} kDa",
+                        'value': int(ensemble_preds['molecularWeight']),
+                        'range': f"{int(ensemble_preds['molecularWeight'] * 0.85)}-{int(ensemble_preds['molecularWeight'] * 1.15)} kDa",
                         'unit': 'kDa'
                     },
                     'viscosity': {
-                        'value': round(ml_predictions['viscosity'], 2),
+                        'value': round(ensemble_preds['viscosity'], 2),
                         'temperature': temperature,
                         'unit': 'Pa·s'
                     },
-                    'efficiency': ml_predictions['efficiency'],
-                    'quality': ml_predictions['quality'],
-                    'costEffectiveness': ml_predictions['costEffectiveness'],
-                    'recommendations': recommendations
+                    'efficiency': int(ensemble_preds['efficiency']),
+                    'quality': int(ensemble_preds['quality']),
+                    'ecoScore': eco_score,
+                    'carbonSaved': round(carbon_saved, 2),
+                    'recommendations': recommendations,
+                    'model_comparison': processed_predictions,
+                    'evaluationMatrix': evaluation_matrix
                 },
                 'timestamp': datetime.utcnow().isoformat(),
                 'parameters': input_params,
-                'model_type': 'Gradient Boosting Regressor'
+                'model_type': 'Ensemble (GB, RF, LightGBM)'
             }
             
             return results
@@ -159,13 +213,17 @@ class BiopolymerPredictor:
         # Calculate performance metrics
         efficiency = self._calculate_efficiency(temp_effect, ph_effect, time_effect)
         quality = self._calculate_quality(strain_factor, temp_effect)
-        cost_effectiveness = self._calculate_cost_effectiveness(feed_factor, time_effect)
         
         # Generate confidence score
         confidence = self._calculate_confidence_score(input_params, temp_effect, ph_effect)
         
         # Generate optimization recommendations
         recommendations = self._generate_recommendations(input_params, temp_effect, ph_effect, fermentation_time)
+        
+        # Phase 1: Advanced Metrics Tracking
+        eco_score, carbon_saved = self._calculate_sustainability(
+            feedstock_type, predicted_yield
+        )
         
         # Compile results
         results = {
@@ -186,9 +244,10 @@ class BiopolymerPredictor:
                     'temperature': temperature,
                     'unit': 'Pa·s'
                 },
-                'efficiency': int(efficiency),
-                'quality': int(quality),
-                'costEffectiveness': int(cost_effectiveness),
+                'efficiency': min(100, max(0, int(efficiency))),
+                'quality': min(100, max(0, int(quality))),
+                'ecoScore': eco_score,
+                'carbonSaved': round(carbon_saved, 2),
                 'recommendations': recommendations
             },
             'timestamp': datetime.utcnow().isoformat(),
@@ -216,16 +275,29 @@ class BiopolymerPredictor:
         return min(100, max(70, confidence))
     
     def _calculate_temperature_effect(self, temperature: float) -> float:
-        """Calculate temperature optimization effect (optimal at 37°C)"""
-        return max(0.7, 1 - abs(37 - temperature) * 0.02)
+        """Calculate biologically realistic temperature effect (Gaussian-like around 37C)"""
+        # Drops sharply as temp moves away from 37
+        diff = abs(37 - temperature)
+        if diff > 25: 
+            return 0.05  # Near 0 activity for extreme temps
+        return max(0.1, 1.0 - (diff * 0.04))
     
     def _calculate_ph_effect(self, ph: float) -> float:
-        """Calculate pH optimization effect (optimal at 7.0)"""
-        return max(0.8, 1 - abs(7.0 - ph) * 0.1)
+        """Calculate biologically realistic pH effect (Gaussian-like around 7.0)"""
+        diff = abs(7.0 - ph)
+        if diff > 4.0:
+            return 0.05  # Fatal pH
+        return max(0.1, 1.0 - (diff * 0.2))
     
     def _calculate_time_effect(self, fermentation_time: float) -> float:
-        """Calculate fermentation time effect (diminishing returns after 72 hours)"""
-        return min(1.2, 0.8 + (fermentation_time / 120))
+        """Calculate fermentation time effect (peaks around 72-96h, then degrades slightly)"""
+        if fermentation_time < 24:
+            return max(0.1, fermentation_time / 24.0)
+        elif fermentation_time <= 96:
+            return min(1.3, 1.0 + ((fermentation_time - 48) * 0.005))
+        else:
+            # Degradation after peak time
+            return max(0.5, 1.3 - ((fermentation_time - 96) * 0.005))
     
     def _calculate_yield(self, feed_factor: Dict, strain_factor: Dict, 
                        temp_effect: float, ph_effect: float, time_effect: float) -> float:
@@ -262,10 +334,21 @@ class BiopolymerPredictor:
         """Calculate product quality score"""
         return 80 + ((strain_factor['yield_boost'] - 1) * 20) + (temp_effect * 10)
     
-    def _calculate_cost_effectiveness(self, feed_factor: Dict, time_effect: float) -> float:
-        """Calculate cost effectiveness score"""
-        return 70 + (feed_factor['yield_factor'] * 15) + (time_effect * 10)
-    
+    def _calculate_sustainability(self, feedstock_type: str, yield_val: float) -> Tuple[int, float]:
+        """Calculates eco-score and carbon equivalent saved"""
+        self._init_fallback_system()
+        sustain_factors = getattr(self, 'sustainability_factors', {}).get(feedstock_type, {'eco_base': 50, 'carbon_factor': 1.0})
+        
+        # Eco score heavily weighted by feedstock
+        eco_score = sustain_factors['eco_base']
+        
+        # Carbon saved = yield (kg) * carbon factor (kg CO2e saved per kg polymer compared to petroleum plastics)
+        # assuming 1000L batch
+        total_yield_kg = (yield_val * 1000.0) / 1000.0
+        carbon_saved = total_yield_kg * sustain_factors['carbon_factor']
+        
+        return min(100, int(eco_score)), carbon_saved
+        
     def _calculate_confidence_score(self, input_params: Dict, temp_effect: float, ph_effect: float) -> int:
         """Calculate prediction confidence based on parameter completeness and optimality"""
         base_confidence = 85

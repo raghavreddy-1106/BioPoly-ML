@@ -1,0 +1,72 @@
+[
+  {
+    "strain": "Cupriavidus necator",
+    "feedstock": "Glucose, Sucrose, Organic waste",
+    "biopolymer": "PHB / PHBV (Polyhydroxyalkanoates)",
+    "notes": "Natural high-yield PHA producer; aerobic fermentation",
+    "applications": "Biodegradable plastics, packaging, films"
+  },
+  {
+    "strain": "E. coli",
+    "feedstock": "Glucose, Sucrose",
+    "biopolymer": "PHB / PLA (via lactic acid)",
+    "notes": "Requires genetic modification; fast growth",
+    "applications": "Research, medical polymers"
+  },
+  {
+    "strain": "Bacillus spp.",
+    "feedstock": "Starch, Sucrose, Organic waste",
+    "biopolymer": "γ-PGA (Poly-γ-glutamic acid)",
+    "notes": "Secretes amylases; forms extracellular polymer",
+    "applications": "Cosmetics, drug delivery, thickeners"
+  },
+  {
+    "strain": "Pseudomonas spp.",
+    "feedstock": "Glucose, Fatty wastes, Organic waste",
+    "biopolymer": "mcl-PHA (medium-chain-length PHA)",
+    "notes": "Tolerant to mixed carbon sources; flexible polymer",
+    "applications": "Films, elastomers, coatings"
+  },
+  {
+    "strain": "Lactobacillus spp.",
+    "feedstock": "Glucose, Starch, Organic waste",
+    "biopolymer": "Lactic acid → PLA (via polymerization)",
+    "notes": "Produces lactic acid monomer for PLA",
+    "applications": "Packaging, biomedical materials"
+  },
+  {
+    "strain": "Bacillus mycoides",
+    "feedstock": "Lignocellulosic waste, municipal waste",
+    "biopolymer": "PHAs (Polyhydroxyalkanoates)",
+    "notes": "Utilizes low-cost renewable organic waste",
+    "applications": "Sustainable biodegradable packaging"
+  },
+  {
+    "strain": "Halomonas cerina",
+    "feedstock": "Organic wastes, Agro-industrial by-products",
+    "biopolymer": "PHAs (Polyhydroxyalkanoates)",
+    "notes": "Halophilic strain capable of non-sterile fermentation",
+    "applications": "Cost-effective bioplastic production"
+  },
+  {
+    "strain": "Komagataeibacter spp.",
+    "feedstock": "Agro-industrial by-products, Sugars",
+    "biopolymer": "Bacterial Cellulose",
+    "notes": "Produces highly pure crystalline cellulose network",
+    "applications": "Wound healing, food additives, cosmetics"
+  },
+  {
+    "strain": "Microbacterium sp. WA81",
+    "feedstock": "Glucose, Fructose, Organic waste",
+    "biopolymer": "PHB (Polyhydroxybutyrate)",
+    "notes": "Robust producer under optimized carbon/nitrogen ratios",
+    "applications": "Medical implants, drug delivery systems"
+  },
+  {
+    "strain": "Streptococcus zooepidemicus",
+    "feedstock": "Glucose, Sucrose",
+    "biopolymer": "Hyaluronic Acid",
+    "notes": "High yield via aerobic fermentation, requires optimization",
+    "applications": "Tissue engineering, cosmetics, biomedicine"
+  }
+]

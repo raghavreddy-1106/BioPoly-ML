@@ -1,9 +1,13 @@
 """
 Biopolymer prediction API routes
 """
-from fastapi import APIRouter, HTTPException, Depends, BackgroundTasks
+from fastapi import APIRouter, HTTPException, Depends, BackgroundTasks, UploadFile, File
 from typing import List, Dict, Any, Optional
 import logging
+from datetime import datetime
+import asyncio
+import csv
+from io import StringIO
 from datetime import datetime
 import asyncio
 
@@ -161,6 +165,69 @@ async def get_prediction_by_id(
         raise HTTPException(
             status_code=500, 
             detail="Internal server error while retrieving prediction"
+        )
+
+
+@router.post("/batch", response_model=Dict[str, Any])
+async def create_batch_predictions(
+    file: UploadFile = File(...),
+):
+    """
+    Process a CSV file containing multiple parameter sets for batch prediction.
+    """
+    if not file.filename.endswith('.csv'):
+        raise HTTPException(status_code=400, detail="Only CSV files are supported")
+    
+    try:
+        content = await file.read()
+        # Decode and parse CSV
+        text_content = content.decode('utf-8')
+        csv_reader = csv.DictReader(StringIO(text_content))
+        
+        results = []
+        for row in csv_reader:
+            try:
+                # Clean and map row to prediction input
+                input_params = {
+                    "feedstockType": str(row.get("feedstockType", "glucose") or "glucose"),
+                    "feedstockComposition": str(row.get("feedstockComposition", "")),
+                    "temperature": float(row.get("temperature", 37.0) or 37.0),
+                    "ph": float(row.get("ph", 7.0) or 7.0),
+                    "microbialStrain": str(row.get("microbialStrain", "e-coli") or "e-coli"),
+                    "fermentationTime": float(row.get("fermentationTime", 48.0) or 48.0),
+                    "additionalParams": str(row.get("additionalParams", ""))
+                }
+                
+                # Predict
+                prediction_result = biopolymer_predictor.predict_biopolymer_properties(input_params)
+                
+                # Append summary
+                results.append({
+                    "params": input_params,
+                    "yield": prediction_result["results"]["yield"]["value"],
+                    "efficiency": prediction_result["results"]["efficiency"],
+                    "quality": prediction_result["results"]["quality"],
+                    "profit": prediction_result["results"].get("estimatedProfit", 0),
+                    "ecoScore": prediction_result["results"].get("ecoScore", 0)
+                })
+            except Exception as row_error:
+                logger.warning(f"Skipping row due to error: {str(row_error)}")
+                continue
+            
+        # Sort by profit and return top
+        results.sort(key=lambda x: x["profit"], reverse=True)
+        top_results = results[:20]
+        
+        return {
+            "total_processed": len(results),
+            "top_results": top_results
+        }
+        
+    except Exception as e:
+        logger.error(f"Error processing batch prediction: {str(e)}")
+        raise HTTPException(
+            status_code=500, 
+            detail=f"Error processing CSV: {str(e)}"
         )
 
 

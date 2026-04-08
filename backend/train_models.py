@@ -61,13 +61,13 @@ def main():
     logger.info("Training Results Summary")
     logger.info("=" * 60)
     
-    for model_name, model_metrics in metrics.items():
-        logger.info(f"\n{model_name.upper()} Model:")
-        logger.info(f"  Test R² Score:     {model_metrics['test_r2']:.4f}")
-        logger.info(f"  Test RMSE:          {model_metrics['test_rmse']:.4f}")
-        logger.info(f"  Test MAE:           {model_metrics['test_mae']:.4f}")
-        logger.info(f"  Cross-Val R² Mean:  {model_metrics['cv_r2_mean']:.4f} ± {model_metrics['cv_r2_std']:.4f}")
-        logger.info(f"  Train R² Score:    {model_metrics['train_r2']:.4f}")
+    for algo_name, algo_metrics in metrics.items():
+        logger.info(f"\n{algo_name.upper()} Algorithm:")
+        for target_name, target_metrics in algo_metrics.items():
+            logger.info(f"  Target {target_name}:")
+            logger.info(f"    Test R² Score:     {target_metrics['test_r2']:.4f}")
+            logger.info(f"    Test RMSE:          {target_metrics['test_r2']:.4f}")
+            logger.info(f"    CV R² Mean:         {target_metrics['cv_r2_mean']:.4f}")
     
     logger.info("\n" + "=" * 60)
     logger.info("Models saved successfully!")
@@ -88,12 +88,14 @@ def main():
         prediction = trainer.predict(sample_input)
         logger.info(f"\nSample Prediction:")
         logger.info(f"  Input: {sample_input}")
-        logger.info(f"  Yield: {prediction['yield']:.1f} g/L")
-        logger.info(f"  Molecular Weight: {prediction['molecularWeight']:.1f} kDa")
-        logger.info(f"  Viscosity: {prediction['viscosity']:.2f} Pa·s")
-        logger.info(f"  Efficiency: {prediction['efficiency']}")
-        logger.info(f"  Quality: {prediction['quality']}")
-        logger.info(f"  Cost Effectiveness: {prediction['costEffectiveness']}")
+        for algo, preds in prediction.items():
+            logger.info(f"  Algorithm {algo.upper()}:")
+            logger.info(f"    Yield: {preds['yield']:.1f} g/L")
+            logger.info(f"    Molecular Weight: {preds['molecularWeight']:.1f} kDa")
+            logger.info(f"    Viscosity: {preds['viscosity']:.2f} Pa·s")
+            logger.info(f"    Efficiency: {preds['efficiency']}")
+            logger.info(f"    Quality: {preds['quality']}")
+            logger.info(f"    Cost Effectiveness: {preds['costEffectiveness']}")
     except Exception as e:
         logger.error(f"Error testing prediction: {e}")
     
